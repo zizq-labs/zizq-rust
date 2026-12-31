@@ -13,6 +13,10 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-D warnings"
+  # The toolchain `check` lints with. Pinned because `-D warnings` turns
+  # every lint a new release adds into a failure on unrelated PRs; bump
+  # it deliberately (dependabot can't), once `clippy-latest` is green.
+  CHECK_TOOLCHAIN: "1.101.0"
 
 jobs:
   check:
@@ -21,9 +25,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust toolchain ${{ env.CHECK_TOOLCHAIN }}
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.CHECK_TOOLCHAIN }}
           components: clippy, rustfmt
 
       - name: Cache cargo registry + build
@@ -71,6 +76,41 @@ jobs:
           cargo test -p zizq --no-default-features --features derive --all-targets
           cargo test -p zizq --no-default-features --all-targets
           cargo test -p zizq-derive
+
+  # Advisory: lints on the newest stable, so new lints show up here before
+  # `CHECK_TOOLCHAIN` is bumped to the release that introduces them. Nothing
+  # depends on this job and a failure doesn't fail the Gate.
+  clippy-latest:
+    name: Clippy (latest stable, advisory)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache cargo registry + build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-clippy-latest-${{ hashFiles('**/Cargo.toml', '**/Cargo.lock', '.github/workflows/ci.yml') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-clippy-latest-${{ hashFiles('**/Cargo.toml', '**/Cargo.lock', '.github/workflows/ci.yml') }}-
+            ${{ runner.os }}-cargo-clippy-latest-
+
+      # The same feature combinations as `check`.
+      - name: cargo clippy
+        run: |
+          cargo clippy --all-targets --all-features
+          cargo clippy -p zizq --all-targets --no-default-features --features native-tls
+          cargo clippy -p zizq --all-targets --no-default-features --features rustls-tls
+          cargo clippy -p zizq --all-targets --no-default-features
 
   test:
     name: Test (Rust ${{ matrix.rust-version }})

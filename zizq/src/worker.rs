@@ -237,7 +237,7 @@ impl Worker {
     /// Handlers still running after the deadline are aborted; their
     /// jobs will be redelivered by the server for other workers to process.
     pub async fn run(self, shutdown: impl Future<Output = ()> + Send) -> Result<(), ZizqError> {
-        let mut shutdown = Box::pin(shutdown);
+        let mut shutdown = std::pin::pin!(shutdown);
         let mut inflight: JoinSet<()> = JoinSet::new();
         let (ack_tx, ack_rx) = mpsc::channel::<String>(self.prefetch * 2);
         let ack_handle = tokio::spawn(ack_processor(self.client.clone(), ack_rx));
